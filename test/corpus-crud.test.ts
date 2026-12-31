@@ -54,60 +54,23 @@ describe('corpus crud validation', () => {
     return;
   }
 
-  it(`processes all ${files.length} issues without crud in plain text`, () => {
+  it.each(files)('%s has clean plain text and markdown', (file) => {
+    const html = readFileSync(join(RAW_DIR, file), 'utf-8');
+    const result = normalizePage({
+      url: `https://read.fluxcollective.org/p/${file}`,
+      markdown: htmlToSimpleMarkdown(html),
+      metadata: extractMetadata(html),
+    }, 'run-1');
+    if (result.contentType !== 'issue') return;
+
+    const { full_text_plain, full_text_markdown } = result.issue;
     const failures: string[] = [];
-
-    for (const file of files) {
-      const html = readFileSync(join(RAW_DIR, file), 'utf-8');
-      const markdown = htmlToSimpleMarkdown(html);
-      const metadata = extractMetadata(html);
-
-      const result = normalizePage({ url: `https://read.fluxcollective.org/p/${file}`, markdown, metadata }, 'run-1');
-      if (result.contentType !== 'issue') continue;
-
-      const plain = result.issue.full_text_plain;
-
-      for (const { name, pattern } of CRUD_PATTERNS) {
-        if (pattern.test(plain)) {
-          const match = plain.match(pattern);
-          failures.push(`${file}: "${name}" found — ${match?.[0]?.slice(0, 60)}`);
-        }
+    for (const { name, pattern } of CRUD_PATTERNS) {
+      for (const [format, text] of [['plain text', full_text_plain], ['markdown', full_text_markdown]]) {
+        const match = text.match(pattern);
+        if (match) failures.push(`${name} in ${format}: ${match[0].slice(0, 60)}`);
       }
     }
-
-    if (failures.length > 0) {
-      expect.fail(`Crud found in ${failures.length} places:\n${failures.join('\n')}`);
-    }
-  });
-
-  it(`processes all ${files.length} issues without crud in markdown`, () => {
-    const failures: string[] = [];
-
-    for (const file of files) {
-      const html = readFileSync(join(RAW_DIR, file), 'utf-8');
-      const markdown = htmlToSimpleMarkdown(html);
-      const metadata = extractMetadata(html);
-
-      const result = normalizePage({ url: `https://read.fluxcollective.org/p/${file}`, markdown, metadata }, 'run-1');
-      if (result.contentType !== 'issue') continue;
-
-      const md = result.issue.full_text_markdown;
-
-      // Check markdown-specific patterns (links survive in markdown)
-      const mdPatterns = CRUD_PATTERNS.filter(p =>
-        !['substack.com/profile/', 'open.substack.com'].includes(p.name) || true
-      );
-
-      for (const { name, pattern } of mdPatterns) {
-        if (pattern.test(md)) {
-          const match = md.match(pattern);
-          failures.push(`${file}: "${name}" in markdown — ${match?.[0]?.slice(0, 60)}`);
-        }
-      }
-    }
-
-    if (failures.length > 0) {
-      expect.fail(`Crud found in ${failures.length} places:\n${failures.join('\n')}`);
-    }
+    expect(failures).toEqual([]);
   });
 });
